@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Superstore performance dashboard</title>
+<style>
+body{margin:0 auto;max-width:1200px;padding:20px;color:#1f2933;font:14px/1.5 system-ui,sans-serif;background:linear-gradient(110deg,#d9e8d8,#fbe3c4 45%,#ffb9a8) fixed}
+header{background:#dc6472;color:#fff;border-radius:6px;padding:12px 24px}h1{margin:0;font-size:1.6rem}header p{margin:0}
+h2{font-size:1rem;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #a9d6ea}
+nav,.kpis,main{display:grid;gap:12px;margin:12px 0}
+nav,.kpis{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+main{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}
+select{width:100%;padding:7px;background:#fff;color:#1f2933;border:1px solid #cfd6dd;border-radius:4px}
+section,.kpis div{background:#ffffff8c;border-radius:6px;padding:14px;overflow-x:auto}
+.kpis div{text-align:center}.kpis b{display:block;font-size:1.8rem;color:#c2487f}
+svg{width:100%;height:auto;font-size:11px;fill:#1f2933}
+table{width:100%;border-collapse:collapse}td,th{padding:5px 8px;border-bottom:1px solid #00000018;text-align:right}td:first-child,th:first-child{text-align:left}
+.wide{grid-column:1/-1}li{margin:4px 0}
+</style>
+</head>
+<body>
+<header><h1>Superstore performance, 2023 to 2026</h1><p>Where sales grow, where profit comes from and where it leaks</p></header>
+<nav id="filters"></nav>
+<div class="kpis" id="kpis"></div>
+<main>
+<section><h2>Sales are tracked month by month (line)</h2><div id="trend"></div></section>
+<section><h2>Yearly sales and profit (column)</h2><div id="years"></div></section>
+<section><h2>Who is buying (donut)</h2><div id="segment"></div></section>
+<section><h2>Profit margin by region (gauges, full arc is 25%)</h2><div id="region"></div></section>
+<section><h2>Profit by sub-category (bar)</h2><div id="subs"></div></section>
+<section><h2>Sales against profit (scatter)</h2><div id="scatter"></div></section>
+</main>
+<section><h2>Key findings across all the data</h2><ul>
+<li>Sales dipped from $494K in 2023 to $473K in 2024, then rose to $746K by 2026.</li>
+<li>Furniture sells about as much as the other categories but earns far less profit.</li>
+<li>Tables, Bookcases and Supplies lose money overall.</li>
+<li>Order lines discounted 30% or more lose money on average. Review those discounts first.</li>
+</ul></section>
+<script src="data.js"></script>
+<script>
+const K={year:0,region:1,category:2,segment:3,month:4,sub:5,sales:6,profit:7,order:8};
+const money=n=>(n<0?'-$':'$')+Math.abs(Math.round(n)).toLocaleString('en-US');
+const uniq=k=>[...new Set(ROWS.map(r=>r[K[k]]))].sort();
+const pick={};
+for(const [k,label] of [['year','All years'],['region','All regions'],['category','All categories'],['segment','All segments']]){
+  const s=document.createElement('select');s.setAttribute('aria-label',label);
+  s.add(new Option(label,''));uniq(k).forEach(v=>s.add(new Option(v,v)));
+  s.onchange=()=>{pick[k]=s.value;draw()};filters.append(s);
+}
+const C=['#8f73b3','#ff6f9f','#ff8f8f','#ffb347','#5fd000','#0095c8','#c2487f'];
+const num=n=>n.toLocaleString('en-US'),short=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':'$'+Math.round(n/1e3)+'K';
+const svg=(h,body)=>`<svg viewBox="0 0 360 ${h}">${body}</svg>`;
+const text=(x,y,v,a='middle')=>`<text x="${x}" y="${y}" text-anchor="${a}">${v}</text>`;
+const rect=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+function line(items){
+  const n=items.length,max=Math.max(1,...items.map(i=>i[1]));
+  const x=i=>n>1?45+i*300/(n-1):195,y=v=>180-160*v/max;
+  const mx=(n-1)/2,my=items.reduce((a,i)=>a+i[1],0)/(n||1);
+  const slope=items.reduce((a,i,k)=>a+(k-mx)*(i[1]-my),0)/(items.reduce((a,i,k)=>a+(k-mx)**2,0)||1);
+  return svg(210,[0,.5,1].map(f=>text(40,y(max*f)+4,short(max*f),'end')).join('')+
+    `<polyline fill="none" stroke="#f5885a" stroke-width="2.5" points="${items.map((i,k)=>x(k)+','+y(i[1])).join(' ')}"/>`+
+    (n>1?`<line stroke="#2f7fc1" x1="${x(0)}" y1="${y(my-slope*mx)}" x2="${x(n-1)}" y2="${y(my+slope*mx)}"/>`:'')+
+    items.map(([m,v],k)=>`<circle cx="${x(k)}" cy="${y(v)}" r="4" fill="#f5885a"><title>${m}: ${money(v)}</title></circle>`+(k%Math.ceil(n/6)?'':text(x(k),200,m.slice(2)))).join(''));
+}
+const gauge=(x,y,p,label)=>`<path d="M${x-45} ${y}A45 45 0 0 1 ${x+45} ${y}" fill="none" stroke="#f0c3cb" stroke-width="14"/><path d="M${x-45} ${y}A45 45 0 0 1 ${x+45} ${y}" fill="none" stroke="#c2487f" stroke-width="14" pathLength="100" stroke-dasharray="${p} 100"/>`+text(x,y-4,p.toFixed(1)+'%')+text(x,y+18,label);
+function donut(items){
+  const total=items.reduce((a,i)=>a+i[1],0)||1;let at=0;
+  return svg(210,items.map(([n,v],k)=>{const p=100*v/total;
+    const seg=`<circle cx="95" cy="105" r="65" fill="none" stroke="${C[k%7]}" stroke-width="42" pathLength="100" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${-at}"><title>${n}: ${money(v)}</title></circle>`;
+    at+=p;return seg+rect(200,35+k*22,10,10,C[k%7])+text(216,44+k*22,n+' '+p.toFixed(0)+'%','start')}).join(''));
+}
+const total=(g,k)=>g.reduce((a,r)=>a+r[K[k]],0);
+const group=(rows,k)=>uniq(k).map(v=>[v,rows.filter(r=>r[K[k]]===v)]).filter(g=>g[1].length);
+function columns(items){
+  const max=Math.max(1,...items.map(i=>i[1]));
+  return svg(210,items.map(([n,s,p],k)=>{const x=20+k*85,h=v=>155*Math.max(0,v)/max;
+    return rect(x,180-h(s),32,h(s),'#f5885a')+rect(x+34,180-h(p),22,h(p),'#c2487f')+text(x+28,175-h(s),short(s))+text(x+28,196,n)}).join('')+text(180,209,'orange: sales, magenta: profit'));
+}
+function profitBars(items){
+  const max=Math.max(1,...items.map(i=>Math.abs(i[1])));
+  return svg(items.length*20+5,items.map(([n,v],k)=>{const w=120*Math.abs(v)/max,y=k*20+4;
+    return text(5,y+11,n,'start')+rect(v<0?210-w:210,y,w,14,v<0?'#dc3545':'#c2487f')+text(356,y+11,money(v),'end')}).join(''));
+}
+function dots(items){
+  const xs=Math.max(1,...items.map(i=>i[1])),lo=Math.min(0,...items.map(i=>i[2])),hi=Math.max(1,...items.map(i=>i[2]));
+  const x=v=>45+300*v/xs,y=v=>180-165*(v-lo)/(hi-lo);
+  return svg(215,`<line x1="45" x2="345" y1="${y(0)}" y2="${y(0)}" stroke="#2f7fc1"/>`+text(40,y(0)+4,'$0','end')+text(40,y(hi)+8,short(hi),'end')+
+    items.map(([n,s,p])=>`<circle cx="${x(s)}" cy="${y(p)}" r="6" fill="${p<0?'#dc3545':'#8f73b3'}" opacity=".85"><title>${n}: sales ${money(s)}, profit ${money(p)}</title></circle>`).join('')+text(195,210,'Sales (hover a dot for details)'));
+}
+function draw(){
+  const rows=ROWS.filter(r=>Object.entries(pick).every(([k,v])=>!v||r[K[k]]===v));
+  const sales=total(rows,'sales'),profit=total(rows,'profit'),orders=new Set(rows.map(r=>r[K.order])).size;
+  kpis.innerHTML=[['Sales',money(sales)],['Profit',money(profit)],['Profit margin',sales?(100*profit/sales).toFixed(1)+'%':'n/a'],['Orders',orders.toLocaleString('en-US')]]
+    .map(([l,v])=>`<div>${l}<b>${v}</b></div>`).join('');
+  trend.innerHTML=line(group(rows,'month').map(([m,g])=>[m,total(g,'sales')]));
+  years.innerHTML=columns(group(rows,'year').map(([n,g])=>[n,total(g,'sales'),total(g,'profit')]));
+  segment.innerHTML=donut(group(rows,'segment').map(([n,g])=>[n,total(g,'sales')]));
+  region.innerHTML=svg(200,group(rows,'region').map(([n,g],k)=>{const s=total(g,'sales'),m=s?100*total(g,'profit')/s:0;
+    const x=95+(k%2)*170,y=65+Math.floor(k/2)*100;
+    return gauge(x,y,Math.max(0,Math.min(100,m*4)),n+': '+m.toFixed(1)+'%').replace(/>[\d.]+%<\/text>/,'></text>')}).join(''));
+  const sub=group(rows,'sub').map(([n,g])=>[n,total(g,'sales'),total(g,'profit')]);
+  subs.innerHTML=profitBars(sub.map(i=>[i[0],i[2]]).sort((a,b)=>b[1]-a[1]));
+  scatter.innerHTML=dots(sub);
+}
+draw();
+</script>
+</body>
+</html>
